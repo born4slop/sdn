@@ -15,36 +15,60 @@ IMAGES = {
 
     "SDN-HAProxy": {"build_cmd": "docker build -t sdn-haproxy:latest -f docker/Dockerfile.haproxy .", "tag": "sdn-haproxy:latest", "adapters": 1, "icon": ":/symbols/classic/load_balancer.svg"},
     
-    "SDN-Controller": {"pull_cmd": "docker pull faucet/faucet:latest", "tag": "faucet/faucet:latest", "adapters": 2, "icon": ":/symbols/classic/server.svg"},
+    "SDN-Controller": {"build_cmd": "docker build -t sdn-faucet:latest -f docker/Dockerfile.faucet .", "tag": "sdn-faucet:latest", "adapters": 2, "icon": ":/symbols/classic/server.svg"},
 }
 def push_configs(project):
     config_map = {
-        "router": "router.interfaces",
-        "host1": "host1.interfaces",
-        "host2": "host2.interfaces",
-        "web-server-1": "web1.interfaces",
-        "web-server-2": "web2.interfaces",
-        "haproxy": "haproxy.interfaces",
-        "sdn-controller": "controller.interfaces",
+        "router": [
+            ("router.interfaces", "/etc/network/interfaces")
+        ],
+        "host1": [
+            ("host1.interfaces", "/etc/network/interfaces")
+        ],
+        "host2": [
+            ("host2.interfaces", "/etc/network/interfaces")
+        ],
+        "web-server-1": [
+            ("web1.interfaces", "/etc/network/interfaces")
+        ],
+        "web-server-2": [
+            ("web2.interfaces", "/etc/network/interfaces")
+        ],
+        "haproxy": [
+            ("haproxy.interfaces", "/etc/network/interfaces")
+        ],
+        "sdn-controller": [
+            ("controller.interfaces", "/etc/network/interfaces"),
+        ]
     }
 
-    for node_name, filename in config_map.items():
-        file_path = os.path.join("config", filename)
+    for node_name, file_mappings in config_map.items():
+        print(f"\n[*] Настройка узла: {node_name}")
         
-        if not os.path.exists(file_path):
-            print(f"[!] Файл {file_path} не найден, пропускаем...")
-            continue
-
         try:
-            with open(file_path, "r") as f:
-                content = f.read()
-            
             node = project.get_node(node_name)
-            node.write_file("etc/network/interfaces", content)
-            print(f"[+] Конфигурация загружена для {node_name}")
-            
         except Exception as e:
-            print(f"[!] Ошибка при загрузке конфига для {node_name}: {e}")
+            print(f"[!] Не удалось найти ноду {node_name}: {e}")
+            continue
+        
+        for local_file, dest_path in file_mappings:
+            file_path = os.path.join("config", local_file)
+            if not os.path.exists(file_path):
+                print(f"    [!] Файл {file_path} не найден, пропускаем...")
+                continue
+
+            try:
+                with open(file_path, "r") as f:
+                    content = f.read()
+                dest_dir = os.path.dirname(dest_path)
+                node.write_file(dest_path, content)
+                
+                print(f"    [+] {local_file} -> {dest_path}")
+                
+            except Exception as e:
+                print(f"    [!] Ошибка при загрузке {local_file} для {node_name}: {e}")
+        
+        print(f"[+] Конфигурация {node_name} завершена")
 
 def image_exists(tag):
     cmd = ["docker", "inspect", "--type=image", tag]
