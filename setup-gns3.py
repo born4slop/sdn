@@ -142,6 +142,8 @@ def setup_lab():
     web2 = project.create_node(name="web-server-2", template="SDN-Web", x=300, y=100)
 
     haproxy = project.create_node(name="haproxy", template="SDN-HAProxy", x=200, y=100)
+
+    sniffer = project.create_node(name="sniffer", template="SDN-Host", x=-400, y=-100)
     
 
     print("\n=== [5] Соединение узлов ===")
@@ -161,6 +163,8 @@ def setup_lab():
 
     project.create_link("haproxy", "eth0", "OVS-DMZ", "eth4")
 
+    project.create_link("sniffer", "eth0", "OVS-1", "eth4")
+
     print("\n=== [5.5] Загрузка конфигурационных файлов ===")
     push_configs(project)
 
@@ -175,7 +179,8 @@ def setup_lab():
 
     controller_node = project.get_node("sdn-controller")
 
-    ovs_configs = {
+    configs = {
+        "sniffer":["ip link set eth0 up"],
         "OVS-1": [
             "ovs-vsctl --if-exists del-br br0", 
             "ip addr add 10.0.1.2/24 dev eth1",
@@ -186,7 +191,8 @@ def setup_lab():
             "ovs-vsctl set-controller br0 tcp:10.0.1.1:6653",
             "ovs-vsctl add-port br0 eth0 -- set Interface eth0 ofport_request=1",
             "ovs-vsctl add-port br0 eth2 -- set Interface eth2 ofport_request=2",
-            "ovs-vsctl add-port br0 eth3 -- set Interface eth3 ofport_request=3"
+            "ovs-vsctl add-port br0 eth3 -- set Interface eth3 ofport_request=3",
+            "ovs-vsctl add-port br0 eth4 -- set Interface eth3 ofport_request=4",
         ],
         "OVS-DMZ": [
             "ovs-vsctl --if-exists del-br br0",
@@ -203,7 +209,7 @@ def setup_lab():
         ]
     }
 
-    for node_name, commands in ovs_configs.items():
+    for node_name, commands in configs.items():
         node = project.get_node(node_name)
         container_id = node.properties.get("container_id")
         
@@ -211,7 +217,7 @@ def setup_lab():
             print(f"[!] Не удалось найти container_id для {node_name}")
             continue
 
-        print(f"[*] Применяем OpenFlow конфигурацию к {node_name} (ID: {container_id[:8]})...")
+        print(f"[*] Конфигурируем {node_name} (ID: {container_id[:8]})...")
         for cmd in commands:
             subprocess.run(
                 f"docker exec {container_id} {cmd}", 
