@@ -171,6 +171,56 @@ def setup_lab():
     project.start_nodes()
     print("[+] Готово! ")
 
+    print("=== [7] Конфигурация OVS ===")
+
+    controller_node = project.get_node("sdn-controller")
+
+    ovs_configs = {
+        "OVS-1": [
+            "ovs-vsctl --if-exists del-br br0", 
+            "ip addr add 10.0.1.2/24 dev eth1",
+            "ip link set eth1 up",
+            "ovs-vsctl add-br br0",             
+            "ovs-vsctl set bridge br0 protocols=OpenFlow13",
+            "ovs-vsctl set bridge br0 other-config:datapath-id=0000000000000001",
+            "ovs-vsctl set-controller br0 tcp:10.0.1.1:6653",
+            "ovs-vsctl add-port br0 eth0 -- set Interface eth0 ofport_request=1",
+            "ovs-vsctl add-port br0 eth2 -- set Interface eth2 ofport_request=2",
+            "ovs-vsctl add-port br0 eth3 -- set Interface eth3 ofport_request=3"
+        ],
+        "OVS-DMZ": [
+            "ovs-vsctl --if-exists del-br br0",
+            "ip addr add 10.0.2.2/24 dev eth1",
+            "ip link set eth1 up",
+            "ovs-vsctl add-br br0",
+            "ovs-vsctl set bridge br0 protocols=OpenFlow13",
+            "ovs-vsctl set bridge br0 other-config:datapath-id=0000000000000002",
+            "ovs-vsctl set-controller br0 tcp:10.0.2.1:6653",
+            "ovs-vsctl add-port br0 eth0 -- set Interface eth0 ofport_request=1",
+            "ovs-vsctl add-port br0 eth2 -- set Interface eth2 ofport_request=2",
+            "ovs-vsctl add-port br0 eth3 -- set Interface eth3 ofport_request=3",
+            "ovs-vsctl add-port br0 eth4 -- set Interface eth4 ofport_request=4"
+        ]
+    }
+
+    for node_name, commands in ovs_configs.items():
+        node = project.get_node(node_name)
+        container_id = node.properties.get("container_id")
+        
+        if not container_id:
+            print(f"[!] Не удалось найти container_id для {node_name}")
+            continue
+
+        print(f"[*] Применяем OpenFlow конфигурацию к {node_name} (ID: {container_id[:8]})...")
+        for cmd in commands:
+            subprocess.run(
+                f"docker exec {container_id} {cmd}", 
+                shell=True, 
+                stdout=subprocess.DEVNULL, 
+                stderr=subprocess.DEVNULL
+            )
+        print(f"[+] {node_name} успешно настроен!")
+
 if __name__ == "__main__":
     build_and_load()
     setup_lab()

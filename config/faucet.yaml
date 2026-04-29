@@ -1,14 +1,11 @@
-
 vlans:
   internal:
     vid: 10
     description: "Internal Network"
-    faucet_vips: ["192.168.10.1/24"]  
     
   dmz:
     vid: 20
     description: "DMZ Network"
-    faucet_vips: ["192.168.20.1/24"]
 
 dps:
   ovs-1:
@@ -19,13 +16,10 @@ dps:
         name: "to-router"
         native_vlan: internal
       2:  
-        name: "to-controller"
-        
-      3:  
         name: "host1"
         native_vlan: internal
         acls_in: ["zero-trust-internal"]
-      4:  
+      3:  
         name: "host2"
         native_vlan: internal
         acls_in: ["zero-trust-internal"]
@@ -38,53 +32,57 @@ dps:
         name: "to-router"
         native_vlan: dmz
       2:  
-        name: "to-controller"
-      3:  
         name: "web1"
         native_vlan: dmz
         acls_in: ["dmz-isolation"]
-      4:  
+      3:  
         name: "web2"
         native_vlan: dmz
         acls_in: ["dmz-isolation"]
-      5:  
+      4:  
         name: "haproxy"
         native_vlan: dmz
-
 
 acls:
   zero-trust-internal:
     - rule:
-        description: "Allow ICMP (ping)"
-        dl_type: 0x0800  
-        ip_proto: 1      
+        description: "Allow ARP"
+        dl_type: 0x0806
         actions:
           allow: True
-    
+
     - rule:
-        description: "Allow DNS"
+        description: "Allow ping to Gateway only"
         dl_type: 0x0800
-        ip_proto: 17     
-        udp_dst: 53
+        ip_proto: 1
+        ipv4_dst: "192.168.10.1/32"
         actions:
           allow: True
-    
-    - rule:
-        description: "Allow HTTP to DMZ only"
-        dl_type: 0x0800
-        ip_proto: 6      
-        tcp_dst: 80
-        ipv4_dst: "192.168.20.0/24"
-        actions:
-          allow: True
-    
+
     - rule:
         description: "Block inter-host communication"
         dl_type: 0x0800
         ipv4_dst: "192.168.10.0/24"
         actions:
           allow: False
-    
+
+    - rule:
+        description: "Allow HTTP to DMZ only"
+        dl_type: 0x0800
+        ip_proto: 6
+        tcp_dst: 80
+        ipv4_dst: "192.168.20.0/24"
+        actions:
+          allow: True
+
+    - rule:
+        description: "Allow DNS"
+        dl_type: 0x0800
+        ip_proto: 17
+        udp_dst: 53
+        actions:
+          allow: True
+
     - rule:
         description: "Default deny"
         actions:
@@ -92,26 +90,27 @@ acls:
 
   dmz-isolation:
     - rule:
-        description: "Web servers can't talk to each other"
-        dl_type: 0x0800
-        ipv4_dst: "192.168.20.0/24"
-        actions:
-          allow: False
-    
-    - rule:
-        description: "Allow HTTP from internal"
-        dl_type: 0x0800
-        ip_proto: 6
-        tcp_dst: 80
-        ipv4_src: "192.168.10.0/24"
+        description: "Allow ARP"
+        dl_type: 0x0806
         actions:
           allow: True
     
     - rule:
-        description: "Default deny"
+        description: "Allow established HTTP traffic back to internal"
+        dl_type: 0x0800
+        ip_proto: 6
+        ipv4_dst: "192.168.10.0/24"
+        actions:
+          allow: True
+
+    - rule:
+        description: "Web servers isolation"
+        dl_type: 0x0800
+        ipv4_dst: "192.168.20.0/24"
         actions:
           allow: False
 
-routers:
-  router-1:
-    vlans: [internal, dmz]  
+    - rule:
+        description: "Default deny"
+        actions:
+          allow: False
