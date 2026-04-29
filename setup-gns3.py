@@ -1,0 +1,152 @@
+import subprocess
+import time
+from gns3fy import Gns3Connector, Project
+import os
+
+GNS3_SERVER = "http://localhost:3080"
+PROJECT_NAME = "SDN_Lab"
+
+IMAGES = {
+    "SDN-Host": {"pull_cmd": "docker pull alpine:latest", "tag": "alpine:latest", "adapters": 1, "icon": ":/symbols/classic/computer.svg"},
+    
+    "SDN-Web": {"build_cmd": "docker build -t sdn-web:latest -f docker/Dockerfile.web .", "tag": "sdn-web:latest", "adapters": 1, "icon": ":/symbols/classic/server.svg"},
+    
+    "SDN-Router": {"build_cmd": "docker build -t sdn-router:latest -f docker/Dockerfile.router .", "tag": "sdn-router:latest", "adapters": 3, "icon": ":/symbols/classic/router.svg"},
+
+    "SDN-HAProxy": {"build_cmd": "docker build -t sdn-haproxy:latest -f docker/Dockerfile.haproxy .", "tag": "sdn-haproxy:latest", "adapters": 1, "icon": ":/symbols/classic/load_balancer.svg"},
+    
+    "SDN-Controller": {"pull_cmd": "docker pull faucet/faucet:latest", "tag": "faucet/faucet:latest", "adapters": 2, "icon": ":/symbols/classic/server.svg"},
+}
+def push_configs(project):
+    config_map = {
+        "router": "router.interfaces",
+        "host1": "host1.interfaces",
+        "host2": "host2.interfaces",
+        "web-server-1": "web1.interfaces",
+        "web-server-2": "web2.interfaces",
+        "haproxy": "haproxy.interfaces",
+        "sdn-controller": "controller.interfaces",
+    }
+
+    for node_name, filename in config_map.items():
+        file_path = os.path.join("config", filename)
+        
+        if not os.path.exists(file_path):
+            print(f"[!] Файл {file_path} не найден, пропускаем...")
+            continue
+
+        try:
+            with open(file_path, "r") as f:
+                content = f.read()
+            
+            node = project.get_node(node_name)
+            node.write_file("etc/network/interfaces", content)
+            print(f"[+] Конфигурация загружена для {node_name}")
+            
+        except Exception as e:
+            print(f"[!] Ошибка при загрузке конфига для {node_name}: {e}")
+
+def image_exists(tag):
+    cmd = ["docker", "inspect", "--type=image", tag]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    return res.returncode == 0
+
+def build_and_load():
+    print("=== [1] Сборка и загрузка образов ===")
+    for name, info in IMAGES.items():
+        tag = info["tag"]
+        if "pull_cmd" in info:
+            if image_exists(tag):
+                print(f"[=] Образ {tag} уже есть, пропускаем...")
+                continue
+
+            print(f"[*] Пуллим внешний образ {name} ({info['tag']})...")
+            subprocess.run(info["pull_cmd"], shell=True, check=True)
+        elif "build_cmd" in info:
+            print(f"[*] Собираем {name} из Dockerfile...")
+            subprocess.run(info["build_cmd"], shell=True, check=True)
+    print("[+] Все образы готовы!\n")
+
+def setup_lab():
+    server = Gns3Connector(GNS3_SERVER)
+    print("=== [2] Подготовка GNS3 Проекта ===")
+    
+    project = Project(name=PROJECT_NAME, connector=server)
+    try:
+        project.get()
+        print(f"[*] Проект '{PROJECT_NAME}' существует. Пересоздаем...")
+        project.delete()
+        time.sleep(1)
+    except Exception:
+        pass
+
+    project = Project(name=PROJECT_NAME, connector=server)
+    project.create()
+    project.open()
+
+    print("\n=== [3] Регистрация шаблонов ===")
+    existing_templates = [t['name'] for t in server.get_templates()]
+    for name, info in IMAGES.items():
+        print(f"[*] Шаблон {name} уже загружен, удаляем старый")
+        if name in existing_templates:
+            server.delete_template(name=name)
+
+        print(f"[*] Регистрируем шаблон: {name}")
+        server.create_template(
+            name=name,
+            template_type="docker",
+            image=info["tag"],
+            adapters=info["adapters"],
+            category="guest",
+            symbol=info["icon"]
+        )
+
+    print("\n=== [4] Размещение узлов ===")
+    nat = project.create_node(name="internet", template="NAT", x=-50, y=-350)
+    
+    router = project.create_node(name="router", template="SDN-Router", x=0, y=-200)
+    
+    ovs1 = project.create_node(name="OVS-1", template="Open vSwitch", x=-200, y=-100)
+    ovs_dmz = project.create_node(name="OVS-DMZ", template="Open vSwitch", x=200, y=-100)
+    
+    sdn = project.create_node(name="sdn-controller", template="SDN-Controller", x=0, y=0)
+    
+    host1 = project.create_node(name="host1", template="SDN-Host", x=-300, y=100)
+    host2 = project.create_node(name="host2", template="SDN-Host", x=-100, y=100)
+    
+    web1 = project.create_node(name="web-server-1", template="SDN-Web", x=100, y=100)
+    web2 = project.create_node(name="web-server-2", template="SDN-Web", x=300, y=100)
+
+    haproxy = project.create_node(name="haproxy", template="SDN-HAProxy", x=200, y=100)
+    
+
+    print("\n=== [5] Соединение узлов ===")
+    project.create_link("internet", "nat0", "router", "eth0")
+    
+    project.create_link("router", "eth1", "OVS-1", "eth0")
+    project.create_link("router", "eth2", "OVS-DMZ", "eth0")
+    
+    project.create_link("sdn-controller", "eth0", "OVS-1", "eth1")
+    project.create_link("sdn-controller", "eth1", "OVS-DMZ", "eth1")
+    
+    project.create_link("host1", "eth0", "OVS-1", "eth2")
+    project.create_link("host2", "eth0", "OVS-1", "eth3")
+    
+    project.create_link("web-server-1", "eth0", "OVS-DMZ", "eth2")
+    project.create_link("web-server-2", "eth0", "OVS-DMZ", "eth3")
+
+    project.create_link("haproxy", "eth0", "OVS-DMZ", "eth4")
+
+    print("\n=== [5.5] Загрузка конфигурационных файлов ===")
+    push_configs(project)
+
+    print("\n=== [6] Запуск стенда ===")
+    # старт веб нод вперед балансировщика иначе проблемы с определением доступности серверов
+    (project.get_node(name="web-server-1")).start()
+    (project.get_node(name="web-server-2")).start()
+    project.start_nodes()
+    print("[+] Готово! ")
+
+if __name__ == "__main__":
+    build_and_load()
+    setup_lab()

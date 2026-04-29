@@ -1,0 +1,14 @@
+auto eth0
+iface eth0 inet dhcp
+    post-up iptables -t nat -A PREROUTING -i eth0 -p tcp --dport 80 -j DNAT --to-destination 192.168.20.10:80
+auto eth1
+iface eth1 inet static
+    address 192.168.10.1
+    netmask 255.255.255.0
+    post-up sysctl -w net.ipv4.ip_forward=1
+    post-up iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+
+auto eth2
+iface eth2 inet static
+    address 192.168.20.1
+    netmask 255.255.255.0

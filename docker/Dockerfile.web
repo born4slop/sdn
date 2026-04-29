@@ -1,0 +1,7 @@
+FROM python:3-alpine
+
+WORKDIR /app
+
+COPY config/server.py /app/server.py
+
+CMD ["python3", "-u", "/app/server.py"]
