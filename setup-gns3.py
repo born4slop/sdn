@@ -192,7 +192,7 @@ def setup_lab():
             "ovs-vsctl add-port br0 eth0 -- set Interface eth0 ofport_request=1",
             "ovs-vsctl add-port br0 eth2 -- set Interface eth2 ofport_request=2",
             "ovs-vsctl add-port br0 eth3 -- set Interface eth3 ofport_request=3",
-            "ovs-vsctl add-port br0 eth4 -- set Interface eth3 ofport_request=4",
+            "ovs-vsctl add-port br0 eth4 -- set Interface eth4 ofport_request=4",
         ],
         "OVS-DMZ": [
             "ovs-vsctl --if-exists del-br br0",

@@ -19,11 +19,11 @@ dps:
         name: "host1"
         native_vlan: internal
         acls_in: ["admin-policy"]
-      4:  
+      3:  
         name: "host2"
         native_vlan: internal
         acls_in: ["guest-policy"]
-      5:
+      4:
         name: "sniffer"
         mirror: ["host1", "host2"]
 
